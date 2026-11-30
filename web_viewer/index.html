@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>King of the Road — B3D + WAY Map Viewer</title>
+  <style>
+    body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #121212; color: #e0e0e0; display: flex; height: 100vh; overflow: hidden; }
+    #sidebar { width: 370px; background: #1e1e1e; border-right: 1px solid #333; display: flex; flex-direction: column; padding: 14px; box-sizing: border-box; gap: 8px; overflow-y: auto; }
+    #worldBar { display: none; flex-direction: column; gap: 8px; border-top: 1px solid #333; padding-top: 8px; }
+    #worldMinimap { width: 100%; height: auto; background: #0b0f14; border: 1px solid #333; border-radius: 4px; }
+    #worldHud { display: none; position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.78); padding: 8px 10px; border-radius: 4px; pointer-events: none; font-size: 11px; line-height: 1.5; white-space: pre; color: #cfe3f7; }
+    #driveHud { display: none; position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,0.78); padding: 9px 12px; border-radius: 5px; pointer-events: none; font-size: 12px; line-height: 1.55; white-space: pre; color: #ffe9b0; border: 1px solid rgba(255,220,120,0.35); }
+    #viewport { flex: 1; position: relative; }
+    h3 { margin: 0 0 4px; font-size: 15px; }
+    .hint { font-size: 11px; color: #9aa4b2; margin: 0; line-height: 1.35; }
+    input, button, select { padding: 8px; background: #2d2d2d; color: #fff; border: 1px solid #444; border-radius: 4px; width: 100%; box-sizing: border-box; cursor: pointer; font: inherit; font-size: 12px; }
+    button:hover, select:hover { background: #3d3d3d; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    label { font-size: 11px; color: #b8c0cc; display: flex; align-items: center; gap: 6px; }
+    label input { width: auto; }
+    #output { flex: 1; background: #111; padding: 10px; border-radius: 4px; overflow-y: auto; font-size: 11px; margin: 0; white-space: pre-wrap; line-height: 1.4; }
+    #hud { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.72); padding: 7px 10px; border-radius: 4px; pointer-events: none; font-size: 12px; line-height: 1.4; }
+    #treeModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82); z-index: 20; }
+    #treeModal .panel { background: #161b22; border: 1px solid #3a4658; margin: 30px; height: calc(100vh - 60px); display: flex; flex-direction: column; border-radius: 6px; overflow: hidden; }
+    #treeModal .head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid #303a48; font-size: 13px; }
+    #treeModal .head button { width: auto; margin: 0; }
+    #treeOutput { flex: 1; margin: 0; padding: 12px; overflow: auto; background: #0d1117; font-size: 11px; line-height: 1.45; white-space: pre; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="sidebar">
+    <h3>KOTR Map Viewer</h3>
+    <p class="hint">Selecciona la carpeta <code>ENV/</code> (o <code>COMMON/</code>) con <b>Folder</b>. El visor empareja cada <code>.b3d</code> con su <code>.way</code> y muestra un sector a la vez.</p>
+    <p class="hint">Para el mundo completo usa <b>Mundo global</b>. Genera antes los assets con <code>python3 tools/build_assets.py</code>.</p>
+    <input type="file" id="folderInput" webkitdirectory directory multiple />
+    <input type="file" id="fileInput" accept=".b3d,.way,.res,.B3D,.WAY,.RES" multiple />
+    <select id="sectorSelect"><option value="">— carga archivos —</option></select>
+    <button id="showAll">Mostrar todos los sectores cargados</button>
+    <div class="row">
+      <button id="toggleWireframe">Wireframe</button>
+      <button id="toggleRoads">Grafo WAY</button>
+    </div>
+    <div class="row">
+      <button id="toggleGrid">Rejilla</button>
+      <button id="fitView">Centrar</button>
+    </div>
+    <button id="roadOnly">Solo carretera (B3D)</button>
+    <button id="fitRoad">Centrar carretera</button>
+    <button id="showTree">Ver árbol B3D (estructura)</button>
+    <button id="exportButton">Exportar sector a GLB (con texturas)</button>
+    <button id="demoButton">Demo ENV/aa (requiere servidor local)</button>
+    <div id="worldBar">
+      <button id="worldButton">Mundo global (assets empaquetados)</button>
+      <div class="row">
+        <button id="worldAllButton">Ver todo</button>
+        <button id="worldCloseButton">Cerrar mundo</button>
+      </div>
+      <div class="row">
+        <button id="driveButton">Conducir</button>
+        <button id="leaveTruck" style="display:none">Salir del camión</button>
+      </div>
+      <select id="worldSectorSelect"></select>
+      <select id="worldRadius">
+        <option value="0">Radio: todo el mundo</option>
+        <option value="1500">Radio: 1.5 km</option>
+        <option value="2600">Radio: 2.6 km</option>
+        <option value="5000">Radio: 5 km</option>
+      </select>
+      <select id="combinatMode" title="Variante del terreno del combinat">
+        <option value="tile">Terreno: tesela del motor (fiel)</option>
+        <option value="mapped">Terreno: 3 capas (costuras)</option>
+        <option value="stretch">Terreno: prototipo estirado</option>
+      </select>
+      <div class="row">
+        <input id="spawnX" type="number" step="1" placeholder="X inicial" />
+        <input id="spawnZ" type="number" step="1" placeholder="Z inicial" />
+      </div>
+      <div class="row">
+        <input id="spawnH" type="number" step="1" placeholder="Rumbo (°)" />
+        <input id="spawnY" type="number" step="1" placeholder="Altura (opc.)" />
+      </div>
+      <div class="row">
+        <button id="spawnPreset">Inicio del juego</button>
+        <button id="spawnApply">Aplicar posición</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="worldLabels"> Etiquetas 3D</label>
+        <label><input type="checkbox" id="worldWay"> Grafo WAY</label>
+      </div>
+      <canvas id="worldMinimap" width="320" height="320"></canvas>
+    </div>
+    <pre id="output">Listo. Carga ENV/ o COMMON/, o abre el mundo global empaquetado.</pre>
+  </div>
+  <div id="treeModal">
+    <div class="panel">
+      <div class="head"><span>Árbol de nodos B3D</span><button id="closeTree">Cerrar</button></div>
+      <pre id="treeOutput"></pre>
+    </div>
+  </div>
+  <div id="viewport">
+    <div id="hud">Clic izq: rotar · Rueda: zoom · Clic der: mover · WASD: volar · Shift: turbo</div>
+    <div id="worldHud"></div>
+    <div id="driveHud"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+    import { parseB3D, parseWay, parseRes, applyTextures, materialKey } from './b3d.js';
+    import { WorldViewer } from './world.js';
+    import { DriveMode } from './drive.js';
+    import { PropEditor } from './edit.js';
+
+    const container = document.getElementById('viewport');
+    const out = document.getElementById('output');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0e131b);
+    scene.fog = new THREE.FogExp2(0x0e131b, 0.000012);
+
+    const camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.5, 120000);
+    camera.position.set(2500, 3000, 9000);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxDistance = 60000;
+    controls.minDistance = 5;
+
+    const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+    sun.position.set(4000, 8000, 3000);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight(0x8fb4ff, 0.8);
+    fill.position.set(-4000, 3000, -3000);
+    scene.add(fill);
+    scene.add(new THREE.AmbientLight(0x8899aa, 1.3));
+
+    const world = new THREE.Group();
+    scene.add(world);
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(30000, 30000),
+      new THREE.MeshLambertMaterial({ color: 0x152019 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -1.0;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(24000, 48, 0x3b5068, 0x223040);
+    grid.position.y = -0.5;
+    scene.add(grid);
+
+    const worldHud = document.getElementById('worldHud');
+    const worldMinimap = document.getElementById('worldMinimap');
+    const worldViewer = new WorldViewer({
+      scene, camera, controls, renderer, container, out
+    });
+    let worldMode = false;
+    let worldSelected = null;
+
+    function updateWorldUi() {
+      if (!worldMode || driveMode) {
+        worldHud.style.display = 'none';
+        return;
+      }
+      worldHud.style.display = 'block';
+      worldHud.textContent = worldViewer.summary();
+      worldViewer.drawMinimap(worldMinimap, worldSelected);
+    }
+
+    function populateWorldSectors() {
+      const select = document.getElementById('worldSectorSelect');
+      select.innerHTML = '';
+      const names = Array.from(worldViewer.sectors.keys()).sort();
+      for (const name of names) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      }
+    }
+
+    async function enableWorld(focus = null, all = false, dist = 1) {
+      out.textContent = 'Cargando assets del mundo global...';
+      try {
+        await worldViewer.init();
+      } catch (err) {
+        out.textContent = 'No se pudo cargar el mundo global: ' + (err && err.message || err) +
+          '\nGenera los assets con:\n  python3 tools/build_assets.py';
+        return;
+      }
+      worldMode = true;
+      world.visible = false;
+      ground.visible = false;
+      grid.visible = false;
+      document.getElementById('worldBar').style.display = 'flex';
+      document.getElementById('worldCloseButton').style.display = '';
+      populateWorldSectors();
+      document.getElementById('worldRadius').value = '0';
+      document.getElementById('combinatMode').value = worldViewer._combinatMode || 'tile';
+      worldViewer.setActive(true);
+      worldViewer.setLabels(document.getElementById('worldLabels').checked);
+      worldViewer.setWay(document.getElementById('worldWay').checked);
+      worldViewer.setRadius(99999);
+      out.textContent = `Cargando los ${worldViewer.sectors.size} sectores...`;
+      await worldViewer.loadAll();
+      if (all || !focus) {
+        worldViewer.fitAll();
+      } else {
+        const pick = focus || (worldViewer.sectors.has('dc') ? 'dc' : Array.from(worldViewer.sectors.keys())[0]);
+        worldSelected = pick;
+        document.getElementById('worldSectorSelect').value = pick;
+        worldViewer.focusSector(pick, dist);
+      }
+      updateWorldUi();
+      out.textContent = worldViewer.summary();
+    }
+
+    function disableWorld() {
+      if (driveMode) disableDrive();
+      worldMode = false;
+      worldViewer.setActive(false);
+      world.visible = true;
+      ground.visible = true;
+      grid.visible = true;
+      document.getElementById('worldBar').style.display = 'none';
+      document.getElementById('worldHud').style.display = 'none';
+      out.textContent = 'Mundo global cerrado.';
+    }
+
+    const keys = {};
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    const drive = new DriveMode({
+      scene, camera, controls, renderer, worldViewer, keys,
+      hud: document.getElementById('driveHud')
+    });
+    let driveMode = false;
+    window.addEventListener('keydown', e => {
+      if (driveMode && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+    });
+
+    async function enableEdit(sector = 'ap') {
+      await enableWorld(sector, false, 0.8);
+      document.getElementById('worldHud').style.display = 'none';
+      const editor = new PropEditor({ scene, camera, controls, renderer, container });
+      await editor.init();
+      window.__propEditor = editor;
+      out.textContent = 'Editor de colocación: clic para seleccionar, arrastrar para mover, Q/E girar, M espejo, PgUp/PgDn altura.';
+    }
+
+    async function enableDrive(sector = null) {
+      if (!worldMode) await enableWorld(sector || 'cf');
+      const target = sector || worldSelected || 'cf';
+      await drive.start(target);
+      const spawnParams = new URLSearchParams(location.search);
+      const px = parseFloat(spawnParams.get('x') || '');
+      const pz = parseFloat(spawnParams.get('z') || '');
+      const py = parseFloat(spawnParams.get('y') || '');
+      if (Number.isFinite(px) && Number.isFinite(pz)) {
+        const ph = parseFloat(spawnParams.get('h') || '');
+        drive.spawnAt(px, pz, Number.isFinite(ph) ? ph : null, Number.isFinite(py) ? py : null);
+      } else {
+        let applied = false;
+        try {
+          const saved = JSON.parse(localStorage.getItem('kotr_spawn_v1') || 'null');
+          if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z)) {
+            drive.spawnAt(saved.x, saved.z, Number.isFinite(saved.h) ? saved.h : null, Number.isFinite(saved.y) ? saved.y : null);
+            applied = true;
+          }
+        } catch { /* sin posición guardada */ }
+        // Sin sector explícito, arrancar en el inicio del juego (aeropuerto).
+        if (!applied && !sector) {
+          drive.spawnAt(GAME_START.x, GAME_START.z, GAME_START.h, GAME_START.y);
+        }
+      }
+      syncSpawnInputs();
+      driveMode = true;
+      document.getElementById('worldHud').style.display = 'none';
+      document.getElementById('driveHud').style.display = 'block';
+      document.getElementById('leaveTruck').style.display = '';
+      document.getElementById('driveButton').style.display = 'none';
+      document.getElementById('hud').textContent = 'Conduciendo · W/S acelerar/frenar · A/D girar · Espacio freno de mano';
+      const params = new URLSearchParams(location.search);
+      if (params.get('auto') === '1') keys['KeyW'] = true;
+      const steps = Math.min(3000, parseInt(params.get('steps') || '0', 10) || 0);
+      for (let i = 0; i < steps; i++) drive.update(1 / 60);
+      drive.updateHud(true);
+    }
+
+    function disableDrive() {
+      if (!driveMode) return;
+      drive.stop();
+      driveMode = false;
+      document.getElementById('driveHud').style.display = 'none';
+      document.getElementById('leaveTruck').style.display = 'none';
+      document.getElementById('driveButton').style.display = '';
+      document.getElementById('hud').textContent = 'Clic izq: rotar · Rueda: zoom · Clic der: mover · WASD: volar · Shift: turbo';
+      if (worldMode) updateWorldUi();
+    }
+
+    function updateFlyControls() {
+      if (driveMode) return;
+      const speed = keys['ShiftLeft'] || keys['ShiftRight'] ? 180 : 35;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+      if (keys['KeyW'] || keys['ArrowUp']) { camera.position.addScaledVector(forward, speed); controls.target.addScaledVector(forward, speed); }
+      if (keys['KeyS'] || keys['ArrowDown']) { camera.position.addScaledVector(forward, -speed); controls.target.addScaledVector(forward, -speed); }
+      if (keys['KeyA'] || keys['ArrowLeft']) { camera.position.addScaledVector(right, -speed); controls.target.addScaledVector(right, -speed); }
+      if (keys['KeyD'] || keys['ArrowRight']) { camera.position.addScaledVector(right, speed); controls.target.addScaledVector(right, speed); }
+    }
+
+    let lastWorldUi = 0;
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      if (driveMode) {
+        drive.update(dt);
+      } else {
+        updateFlyControls();
+        controls.update();
+        if (worldMode) {
+          worldViewer.stream();
+          const now = performance.now();
+          if (now - lastWorldUi > 300) {
+            lastWorldUi = now;
+            updateWorldUi();
+          }
+        }
+      }
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    // ------------------------------------------------------------- loader ---
+    const sectors = new Map(); // name -> { group, b3d, way, info }
+    const ALL = '__ALL__';
+    let active = null;
+
+    let roadsVisible = false;
+
+    function fitCameraToObject(obj) {
+      const box = new THREE.Box3().setFromObject(obj);
+      fitCameraToBox(box);
+    }
+
+    function fitCameraToBox(box) {
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 50);
+      const zoom = Math.max(0.05, Math.min(3, parseFloat(new URLSearchParams(location.search).get('zoom') || '1')));
+      controls.target.copy(center);
+      camera.position.copy(center).add(new THREE.Vector3(maxDim * 0.65 * zoom, maxDim * 0.65 * zoom, maxDim * 0.85 * zoom));
+      camera.near = Math.max(0.1, maxDim / 20000);
+      camera.far = maxDim * 30;
+      camera.updateProjectionMatrix();
+      controls.update();
+    }
+
+    function showSector(name) {
+      const showAll = name === ALL;
+      for (const [key, sector] of sectors) sector.group.visible = showAll || key === name;
+      active = name || null;
+      if (showAll) {
+        fitCameraToObject(world);
+      } else if (active && sectors.has(active)) {
+        const sector = sectors.get(active);
+        const target = sector.info.b3d && sector.info.b3d.meshes > 0 ? sector.info.b3d.group : sector.group;
+        fitCameraToObject(target);
+      }
+    }
+
+    function addSector(name, b3dResult, wayResult) {
+      const group = new THREE.Group();
+      group.name = name;
+      if (b3dResult) group.add(b3dResult.group);
+      if (wayResult) {
+        wayResult.group.visible = roadsVisible;
+        group.add(wayResult.group);
+      }
+      let roadMeshes = 0, roadTris = 0;
+      if (b3dResult) {
+        b3dResult.group.traverse(obj => {
+          if (!obj.isMesh) return;
+          const mat = (obj.userData.materialName || '').toLowerCase();
+          if (/road|asf|dor|way|trassa|highway/.test(mat)) {
+            roadMeshes++;
+            const idx = obj.geometry.index;
+            roadTris += idx ? idx.count / 3 : obj.geometry.attributes.position.count / 3;
+          }
+        });
+      }
+      const info = {
+        b3d: b3dResult,
+        way: wayResult,
+        meshes: b3dResult ? b3dResult.meshes : 0,
+        triangles: b3dResult ? b3dResult.triangles : 0,
+        materials: b3dResult ? b3dResult.materials.length : 0,
+        textures: b3dResult && b3dResult.textures ? b3dResult.textures : 0,
+        roadMeshes,
+        roadTris,
+        roadSegments: wayResult ? wayResult.segments : 0,
+        roadPoints: wayResult ? wayResult.points : 0
+      };
+      sectors.set(name, { group, info });
+      world.add(group);
+    }
+
+    async function loadFiles(fileList) {
+      const files = Array.from(fileList).filter(f => /\.(b3d|way|res)$/i.test(f.name));
+      if (!files.length) return;
+      const groups = new Map();
+      for (const file of files) {
+        const name = file.name.replace(/\.[^.]+$/, '').toLowerCase();
+        if (!groups.has(name)) groups.set(name, {});
+        const ext = file.name.split('.').pop().toLowerCase();
+        groups.get(name)[ext] = file;
+      }
+
+      // A folder also contains aa1.res/aa2.res variants; only keep groups
+      // that have an actual scene or road file.
+      const entries = Array.from(groups.entries()).filter(([, pair]) => pair.b3d || pair.way);
+      out.textContent = `Cargando ${entries.length} sector(es)...\n`;
+      let done = 0;
+      for (const [name, pair] of entries) {
+        if (sectors.has(name)) continue;
+        out.textContent = `Cargando ${++done}/${entries.length}: ${name}...`;
+        await new Promise(r => setTimeout(r, 0));
+        let b3d = null, way = null;
+        try {
+          if (pair.b3d) b3d = parseB3D(await pair.b3d.arrayBuffer(), pair.b3d.name);
+        } catch (e) {
+          b3d = { group: new THREE.Group(), meshes: 0, triangles: 0, materials: [], warnings: ['B3D: ' + e.message] };
+        }
+        try {
+          if (pair.way) way = parseWay(await pair.way.arrayBuffer(), pair.way.name);
+        } catch (e) {
+          way = { group: new THREE.Group(), segments: 0, points: 0, rooms: 0, warnings: ['WAY: ' + e.message] };
+        }
+        if (pair.res && b3d && b3d.materials.length) {
+          try {
+            const wanted = new Set(b3d.materials.map(materialKey));
+            const res = parseRes(await pair.res.arrayBuffer(), pair.res.name, wanted);
+            b3d.textures = applyTextures(b3d, res.textures);
+          } catch (e) {
+            b3d.warnings.push('RES: ' + e.message);
+          }
+        }
+        addSector(name, b3d, way);
+      }
+
+      refreshSectorSelect();
+    }
+
+    function refreshSectorSelect(preferred) {
+      const select = document.getElementById('sectorSelect');
+      const previous = preferred !== undefined ? preferred : select.value;
+      select.innerHTML = '<option value="">— selecciona un sector —</option>';
+      const names = Array.from(sectors.keys()).sort();
+      if (names.length >= 1) {
+        const allOpt = document.createElement('option');
+        allOpt.value = ALL;
+        allOpt.textContent = `— Mostrar todos (${names.length} sectores) —`;
+        select.appendChild(allOpt);
+      }
+      for (const name of names) {
+        const s = sectors.get(name).info;
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = `${name} · ${s.meshes} mallas · ${Math.round(s.triangles)} tris · ${s.roadSegments} tramos`;
+        select.appendChild(opt);
+      }
+      const pick = (previous === ALL || names.includes(previous)) ? previous : names[0];
+      select.value = pick;
+      showSector(pick);
+      renderStats();
+    }
+
+    async function loadDemo(names) {
+      const list = Array.isArray(names) ? names : String(names).split(',').map(s => s.trim()).filter(Boolean);
+      let preferred = list[0];
+      for (const name of list) {
+        if (sectors.has(name)) continue;
+        out.textContent = `Cargando demo ${name}...`;
+        const base = `../iso_extracted/ENV/${name}`;
+        const [bbuf, wbuf, rbuf] = await Promise.all([
+          fetch(base + '.b3d').then(r => r.arrayBuffer()),
+          fetch(base + '.way').then(r => r.arrayBuffer()),
+          fetch(base + '.res').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)
+        ]);
+        const b = parseB3D(bbuf, name + '.b3d');
+        const w = parseWay(wbuf, name + '.way');
+        if (rbuf && b.materials.length) {
+          try {
+            const wanted = new Set(b.materials.map(materialKey));
+            const res = parseRes(rbuf, name + '.res', wanted);
+            b.textures = applyTextures(b, res.textures);
+          } catch (e) {
+            b.warnings.push('RES: ' + e.message);
+          }
+        }
+        addSector(name, b, w);
+      }
+      refreshSectorSelect(preferred);
+    }
+
+    async function exportGLB() {
+      if (active === ALL) {
+        out.textContent = 'Selecciona un sector concreto para exportar a GLB.';
+        return;
+      }
+      if (!active || !sectors.has(active)) {
+        out.textContent = 'Selecciona un sector antes de exportar.';
+        return;
+      }
+      const sector = sectors.get(active);
+      const btn = document.getElementById('exportButton');
+      btn.disabled = true;
+      out.textContent = `Preparando ${active}.glb...\nEsto puede tardar si el sector tiene muchas texturas.`;
+      try {
+        const source = sector.info.b3d && sector.info.b3d.meshes > 0
+          ? sector.info.b3d.group
+          : (sector.info.way ? sector.info.way.group : sector.group);
+        const clone = source.clone(true);
+        clone.traverse(obj => {
+          if (!obj.isMesh) return;
+          const src = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+          if (!src || !src.isMeshLambertMaterial) return;
+          const mat = new THREE.MeshStandardMaterial({
+            name: src.name || obj.userData.materialName || 'material',
+            color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+            map: src.map || null,
+            side: src.side,
+            roughness: 0.85,
+            metalness: 0.0,
+            transparent: src.transparent,
+            opacity: src.opacity
+          });
+          obj.material = mat;
+        });
+        const exporter = new GLTFExporter();
+        const result = await exporter.parseAsync(clone, { binary: true, maxTextureSize: 2048 });
+        const blob = new Blob([result], { type: 'model/gltf-binary' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${active}.glb`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 15000);
+        const mb = (blob.size / 1048576).toFixed(1);
+        out.textContent += `\n\nExportado ${active}.glb (${mb} MB).\nPuedes abrirlo en Blender con File > Import > glTF 2.0.`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function treeText(node, depth, lines, max) {
+      if (!node || lines.length >= max) return;
+      const pad = '  '.repeat(depth);
+      let extra = '';
+      if (node.type >= 0) extra += ` [t${node.type}]`;
+      if (node.format !== undefined) extra += ` fmt=${node.format} v=${node.verts}`;
+      if (node.meshes) extra += ` mesh=${node.meshes} tris=${Math.round(node.tris)}`;
+      if (node.pos) extra += ` pos=(${node.pos.map(x => x.toFixed(2)).join(', ')})`;
+      lines.push(`${pad}${node.name || '(sin nombre)'}${extra}`);
+      for (const child of node.children || []) treeText(child, depth + 1, lines, max);
+    }
+
+    function showTree() {
+      const lines = [];
+      if (active === ALL) {
+        for (const [name, sector] of [...sectors].sort((a, b) => a[0].localeCompare(b[0]))) {
+          if (sector.info.b3d && sector.info.b3d.tree) {
+            lines.push(`=== ${name} ===`);
+            treeText(sector.info.b3d.tree, 0, lines, 20000);
+          }
+        }
+      } else if (active && sectors.has(active)) {
+        const b = sectors.get(active).info.b3d;
+        if (b && b.tree) treeText(b.tree, 0, lines, 20000);
+      }
+      document.getElementById('treeOutput').textContent = lines.length ? lines.join('\n') : 'Carga un sector para ver su árbol.';
+      document.getElementById('treeModal').style.display = 'block';
+    }
+
+    function renderStats() {
+      if (active === ALL) {
+        let meshes = 0, tris = 0, materials = 0, textures = 0;
+        let roadMeshes = 0, roadTris = 0, roadSegments = 0, roadPoints = 0, rooms = 0;
+        for (const [, sector] of sectors) {
+          const i = sector.info;
+          meshes += i.meshes; tris += i.triangles; materials += i.materials; textures += i.textures;
+          roadMeshes += i.roadMeshes; roadTris += i.roadTris;
+          roadSegments += i.roadSegments; roadPoints += i.roadPoints;
+          rooms += i.way ? i.way.rooms : 0;
+        }
+        out.textContent = `Todos los sectores cargados: ${sectors.size}\n` +
+          `Mallas: ${meshes}\nTriángulos: ${Math.round(tris)}\nMateriales: ${materials}\n` +
+          `Texturas aplicadas: ${textures}\n` +
+          `Carretera B3D: ${roadMeshes} mallas, ${Math.round(roadTris)} tris\n` +
+          `Grafo WAY (debug, oculto): ${roadSegments} tramos, ${roadPoints} puntos, ${rooms} nodos\n`;
+        return;
+      }
+      if (!active || !sectors.has(active)) {
+        out.textContent = 'Sin sector seleccionado.';
+        return;
+      }
+      const s = sectors.get(active).info;
+      const b = s.b3d, w = s.way;
+      let text = `Sector: ${active}\n`;
+      text += `Mallas: ${s.meshes}\nTriángulos: ${Math.round(s.triangles)}\nMateriales: ${s.materials}\nTexturas aplicadas: ${s.textures}\n`;
+      text += `Carretera B3D: ${s.roadMeshes} mallas, ${Math.round(s.roadTris)} tris\n`;
+      text += `Grafo WAY (debug, oculto): ${s.roadSegments} tramos, ${s.roadPoints} puntos, ${w ? w.rooms : 0} nodos\n\n`;
+      if (b && b.warnings.length) text += `Avisos B3D:\n- ${b.warnings.slice(0, 8).join('\n- ')}\n`;
+      if (w && w.warnings.length) text += `Avisos WAY:\n- ${w.warnings.slice(0, 8).join('\n- ')}\n`;
+      out.textContent = text;
+    }
+
+    document.getElementById('folderInput').addEventListener('change', e => loadFiles(e.target.files));
+    document.getElementById('fileInput').addEventListener('change', e => loadFiles(e.target.files));
+    document.getElementById('sectorSelect').addEventListener('change', e => { showSector(e.target.value); renderStats(); });
+    document.getElementById('showAll').addEventListener('click', () => {
+      if (sectors.size === 0) { out.textContent = 'Carga una carpeta ENV/ primero.'; return; }
+      document.getElementById('sectorSelect').value = ALL;
+      showSector(ALL);
+      renderStats();
+    });
+    document.getElementById('fitView').addEventListener('click', () => {
+      if (worldMode) { worldViewer.fitAll(); return; }
+      if (active === ALL) { fitCameraToObject(world); return; }
+      if (!active || !sectors.has(active)) return;
+      const sector = sectors.get(active);
+      const target = sector.info.b3d && sector.info.b3d.meshes > 0 ? sector.info.b3d.group : sector.group;
+      fitCameraToObject(target);
+    });
+    function fitToRoad() {
+      const box = new THREE.Box3();
+      const addRoads = (sector) => {
+        if (sector.info.b3d) {
+          sector.info.b3d.group.traverse(obj => {
+            if (!obj.isMesh) return;
+            const mat = (obj.userData.materialName || '').toLowerCase();
+            if (/road|asf|dor|way|trassa|highway/.test(mat)) box.expandByObject(obj);
+          });
+        }
+      };
+      if (active === ALL) {
+        for (const [, sector] of sectors) addRoads(sector);
+        if (!box.isEmpty()) fitCameraToBox(box);
+        return;
+      }
+      if (!active || !sectors.has(active)) return;
+      const sector = sectors.get(active);
+      addRoads(sector);
+      if (!box.isEmpty()) {
+        fitCameraToBox(box);
+      } else if (sector.info.way && sector.info.way.segments > 0) {
+        fitCameraToObject(sector.info.way.group);
+      }
+    }
+    document.getElementById('fitRoad').addEventListener('click', fitToRoad);
+    document.getElementById('showTree').addEventListener('click', showTree);
+    document.getElementById('closeTree').addEventListener('click', () => { document.getElementById('treeModal').style.display = 'none'; });
+    document.getElementById('treeModal').addEventListener('click', e => {
+      if (e.target.id === 'treeModal') e.target.style.display = 'none';
+    });
+    document.getElementById('exportButton').addEventListener('click', () => {
+      exportGLB().catch(e => { out.textContent = 'Error al exportar: ' + (e && e.message || e); });
+    });
+    document.getElementById('toggleGrid').addEventListener('click', () => { grid.visible = !grid.visible; });
+    document.getElementById('demoButton').addEventListener('click', () => {
+      loadDemo('aa').catch(e => { out.textContent = 'Demo no disponible: ' + e.message + '\nSirve el repo con: python3 -m http.server 8000'; });
+    });
+
+    document.getElementById('worldButton').addEventListener('click', () => {
+      if (worldMode) disableWorld();
+      else enableWorld().catch(e => { out.textContent = 'Error: ' + (e && e.message || e); });
+    });
+    document.getElementById('worldAllButton').addEventListener('click', () => {
+      enableWorld(null, true).catch(e => { out.textContent = 'Error: ' + (e && e.message || e); });
+    });
+    document.getElementById('worldCloseButton').addEventListener('click', disableWorld);
+    document.getElementById('driveButton').addEventListener('click', () => {
+      enableDrive(worldSelected || 'cf').catch(e => {
+        out.textContent = 'No se pudo iniciar la conducción: ' + (e && e.message || e);
+      });
+    });
+    document.getElementById('leaveTruck').addEventListener('click', () => {
+      disableDrive();
+      updateWorldUi();
+    });
+    document.getElementById('worldSectorSelect').addEventListener('change', e => {
+      worldSelected = e.target.value;
+      worldViewer.focusSector(worldSelected);
+      updateWorldUi();
+    });
+    const GAME_START = { x: -3053.3, z: 4617.4, h: 86 * Math.PI / 180, y: 20.1 };
+
+    function syncSpawnInputs() {
+      if (!drive) return;
+      document.getElementById('spawnX').value = drive.pos.x.toFixed(1);
+      document.getElementById('spawnZ').value = drive.pos.z.toFixed(1);
+      document.getElementById('spawnH').value = Math.round(drive.heading * 180 / Math.PI);
+      document.getElementById('spawnY').value = (drive.pos.y - 0.1).toFixed(1);
+    }
+
+    function spawnFromInputs(save) {
+      if (!driveMode) return;
+      const x = parseFloat(document.getElementById('spawnX').value);
+      const z = parseFloat(document.getElementById('spawnZ').value);
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      const deg = parseFloat(document.getElementById('spawnH').value);
+      const y = parseFloat(document.getElementById('spawnY').value);
+      const h = Number.isFinite(deg) ? deg * Math.PI / 180 : null;
+      drive.spawnAt(x, z, h, Number.isFinite(y) ? y : null);
+      syncSpawnInputs();
+      if (save) {
+        localStorage.setItem('kotr_spawn_v1', JSON.stringify({ x, z, h, y: Number.isFinite(y) ? y : null }));
+      }
+      out.textContent = `Vehículo en (${x.toFixed(1)}, ${z.toFixed(1)})`;
+    }
+
+    document.getElementById('spawnPreset').addEventListener('click', async () => {
+      // Inicio del juego: aeropuerto (sector ap).
+      document.getElementById('spawnX').value = GAME_START.x.toFixed(1);
+      document.getElementById('spawnZ').value = GAME_START.z.toFixed(1);
+      document.getElementById('spawnH').value = Math.round(GAME_START.h * 180 / Math.PI);
+      document.getElementById('spawnY').value = GAME_START.y.toFixed(1);
+      if (!driveMode) await enableDrive('ap');
+      spawnFromInputs(true);
+    });
+    document.getElementById('spawnApply').addEventListener('click', async () => {
+      if (!driveMode) await enableDrive(worldSelected || 'cf');
+      spawnFromInputs(true);
+    });
+    document.getElementById('combinatMode').addEventListener('change', async e => {
+      await worldViewer.setCombinatMode(e.target.value);
+      out.textContent = `Terreno del combinat: ${e.target.value}`;
+    });
+    document.getElementById('worldRadius').addEventListener('change', async e => {
+      const value = parseFloat(e.target.value);
+      if (!value) {
+        worldViewer.setRadius(99999);
+        out.textContent = 'Cargando todos los sectores...';
+        await worldViewer.loadAll();
+      } else {
+        worldViewer.setRadius(value);
+        worldViewer.stream(true);
+      }
+      updateWorldUi();
+    });
+    document.getElementById('worldLabels').addEventListener('change', e => {
+      worldViewer.setLabels(e.target.checked);
+    });
+    document.getElementById('worldWay').addEventListener('change', e => {
+      worldViewer.setWay(e.target.checked);
+    });
+
+    const demo = new URLSearchParams(location.search).get('demo');
+    if (demo) {
+      loadDemo(demo)
+        .then(() => {
+          const params = new URLSearchParams(location.search);
+          if (params.get('show') === 'all') {
+            document.getElementById('sectorSelect').value = ALL;
+            showSector(ALL);
+            renderStats();
+          }
+          if (params.get('focus') === 'road') fitToRoad();
+          if (params.get('tree') === '1') showTree();
+        })
+        .catch(e => { out.textContent = 'Demo no disponible: ' + e.message; });
+    }
+
+    const startupParams = new URLSearchParams(location.search);
+    if (startupParams.get('mode') === 'drive') {
+      enableDrive(startupParams.get('sector') || null)
+        .catch(e => { out.textContent = 'No se pudo iniciar la conducción: ' + (e && e.message || e); });
+    } else if (startupParams.get('mode') === 'edit') {
+      enableEdit(startupParams.get('sector') || 'ap')
+        .catch(e => { out.textContent = 'No se pudo abrir el editor: ' + (e && e.message || e); });
+    } else if (startupParams.get('mode') === 'world') {
+      enableWorld(
+        startupParams.get('sector'),
+        startupParams.get('all') === '1',
+        Math.max(0.15, Math.min(3, parseFloat(startupParams.get('dist') || '1')))
+      ).then(() => {
+        if (startupParams.get('way') === '1') {
+          document.getElementById('worldWay').checked = true;
+          worldViewer.setWay(true);
+        }
+        const radius = parseFloat(startupParams.get('radius') || '0');
+        if (radius > 0) {
+          document.getElementById('worldRadius').value = String(radius);
+          worldViewer.setRadius(radius);
+          worldViewer.stream(true);
+          updateWorldUi();
+        }
+      }).catch(e => { out.textContent = 'No se pudo abrir el mundo: ' + (e && e.message || e); });
+    }
+
+    let wireframe = false;
+    document.getElementById('toggleWireframe').addEventListener('click', () => {
+      wireframe = !wireframe;
+      for (const root of [world, worldViewer.group]) {
+        root.traverse(c => { if (c.isMesh && c.material && 'wireframe' in c.material) c.material.wireframe = wireframe; });
+      }
+    });
+
+    let roadOnly = false;
+    document.getElementById('roadOnly').addEventListener('click', (e) => {
+      roadOnly = !roadOnly;
+      e.target.textContent = roadOnly ? 'Mostrar todo' : 'Solo carretera (B3D)';
+      for (const [, sector] of sectors) {
+        sector.group.traverse(obj => {
+          if (!obj.isMesh) return;
+          const mat = (obj.userData.materialName || '').toLowerCase();
+          const isRoad = /road|asf|dor|way|trassa|highway/.test(mat);
+          obj.visible = !roadOnly || isRoad;
+        });
+      }
+    });
+
+    document.getElementById('toggleRoads').addEventListener('click', () => {
+      roadsVisible = !roadsVisible;
+      for (const [, sector] of sectors) {
+        if (sector.info.way) sector.info.way.group.visible = roadsVisible;
+      }
+    });
+  </script>
+</body>
+</html>

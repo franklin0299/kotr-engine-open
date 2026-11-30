@@ -1,0 +1,79 @@
+# -----------------------------------------------------------------------------
+# KOTR Engine Open — repository hygiene
+# The original game, extracted assets and generated packs must never be
+# committed. Only source code, documentation and the four selected screenshots
+# belong in this repository.
+# -----------------------------------------------------------------------------
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Node (the project does not require Node)
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Game data / original assets — NEVER COMMIT
+iso_extracted/
+wine_env/
+analysis/scripts/wine_env/
+KingOfTheRoadMap.scs
+*.iso
+*.b3d
+*.way
+*.res
+*.raw
+*.txr
+*.sch
+*.exe
+*.dll
+*.msi
+*.cab
+*.sft
+*.blend
+*.scs
+
+# Generated viewers assets and exports
+web_viewer/assets/
+export/
+preview/
+analysis/shots/
+analysis/refs/
+analysis/scs/
+analysis/dumps/
+dist/
+*.zip
+*.bin
+
+# Images: only the four selected screenshots are allowed
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp
+*.tif
+*.tiff
+!docs/screenshots/
+!docs/screenshots/*.png

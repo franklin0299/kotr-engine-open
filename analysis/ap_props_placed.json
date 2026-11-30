@@ -1,0 +1,94 @@
+{
+  "sector": "ap",
+  "note": "Colocaciones guardadas desde el editor visual",
+  "objects": [
+    {
+      "name": "AirportTerminal",
+      "x": -3003.35,
+      "y": 19,
+      "z": 4814.4,
+      "rot": 180,
+      "mirror": 1
+    },
+    {
+      "name": "AirportAngar",
+      "x": -3147.9,
+      "y": 20,
+      "z": 4774.14,
+      "rot": 90,
+      "mirror": 1
+    },
+    {
+      "name": "AirportTower",
+      "x": -3099.49,
+      "y": 20,
+      "z": 4768.62,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "AirportFuel",
+      "x": -3102.98,
+      "y": 20,
+      "z": 4749.94,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "AirportVyshka",
+      "x": -2968.13,
+      "y": 36,
+      "z": 4637.1,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "store_ap",
+      "x": -2995.22,
+      "y": 20.1,
+      "z": 4606.57,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "APZ001",
+      "x": -3200,
+      "y": 23,
+      "z": 4560,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "APZ002",
+      "x": -3180,
+      "y": 23,
+      "z": 4580,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "APTR0",
+      "x": -3160,
+      "y": 23,
+      "z": 4600,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "APTR2",
+      "x": -3140,
+      "y": 23,
+      "z": 4620,
+      "rot": 0,
+      "mirror": 1
+    },
+    {
+      "name": "APRAD1",
+      "x": -3120,
+      "y": 23,
+      "z": 4639.95,
+      "rot": 0,
+      "mirror": 1
+    }
+  ]
+}

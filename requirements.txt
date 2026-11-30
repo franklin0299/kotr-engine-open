@@ -1,0 +1,3 @@
+# Python dependencies for the asset pipeline.
+# The WebGL viewer and its vendored Three.js build need no package manager.
+Pillow>=10.0
