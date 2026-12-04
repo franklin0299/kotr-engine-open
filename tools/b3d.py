@@ -65,6 +65,9 @@ VERTEX_STRIDE = {
     3: 24,
     258: 40,
     514: 48,
+    # Formato 3 + 16 bytes extra (UV2/normal).  Aparece en `ch` y sin esta
+    # entrada el sector entero se descartaba.
+    515: 40,
 }
 
 
@@ -224,10 +227,12 @@ class B3D:
                  _f32(self.data, start + i * stride + 28))
                 for i in range(count)
             ]
-        elif fmt == 3:
+        elif fmt in (3, 515):
             # Formato 3: posición (12 B) + UV (8 B) + normal-off (4 B).
             # Antes se leían los UV como si fueran normales, por eso la
             # puerta y el cartel del terminal salían sin textura.
+            # El formato 515 comparte el mismo comienzo y añade 16 bytes
+            # (segundo juego de UV/normal); los UV principales están en +12.
             block.uvs = [
                 (_f32(self.data, start + i * stride + 12),
                  _f32(self.data, start + i * stride + 16))

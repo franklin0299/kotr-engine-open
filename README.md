@@ -53,17 +53,17 @@ clean-room project and is **not** a distribution of the game.
 | Metric | Value |
 |---|---:|
 | Sectors parsed | **39 / 39** |
-| Triangles (packed world) | **259,077** |
-| Materials | **724** |
+| Triangles (packed world) | **436,682** |
+| Materials | **1,114** |
 | Textures | **380** |
-| Tree instances | **4,371** |
+| Tree instances | **5,514** |
 | WAY segments | **2,006** |
 | WAY points | **3,748** |
 
-The airport (`ap`) is reconstructed with exact connector/space placement,
-including the terminal, control tower, two hangars, two fuel points, nine light
-masts and the access posts. The road intersections include the `t8` polygon
-patches that were missing in earlier builds.
+The `t8` polygon blocks (roads, fences, forest edges, tunnel surfaces and
+windows) are now parsed in all 39 sectors, not only in `ap`. The airport keeps
+its exact connector/space placement: terminal, control tower, two hangars, two
+fuel points, nine light masts and the access posts.
 
 ---
 
@@ -234,6 +234,7 @@ You can also use the **Folder** buttons in the viewer to load an `ENV/` or
 |---|---|
 | `tools/b3d.py` | B3D reader, block parser, connector/space resolution and placement |
 | `tools/build_assets.py` | builds the per-sector packs, textures, heightfields, minimap and `world.json` |
+| `tools/audit_map.py` | per-sector geometry coverage report (t35, t8, instances, built triangles) |
 | `tools/way.py` | WAY reader (`RSEG`, `VDAT`, `RNOD`) |
 | `tools/way_graph.py` | global WAY graph and sector adjacency |
 | `tools/res_textures.py` | RGB565 `.txr` extraction to PNG/WebP |

@@ -51,6 +51,9 @@ BLACK_KEY = (0, 0, 0)
 # Vértices que el B3D coloca muy por debajo del terreno para ocultar recortes
 # de bosques/ríos.  Se excluyen de bounds y triángulos.
 HIDDEN_Y = -1000.0
+# Algunos recortes de bosque usan +1.000.000 como vértice centinela.  No es
+# altura real: si entra en los bounds, el mundo salta a 1.000 km de altura.
+HIDDEN_Y_MAX = 10000.0
 
 # Colocaciones manuales de emergencia.  El aeropuerto de `ap` ya no las usa:
 # sus posiciones se resuelven desde los conectores t18 y espacios t24 del
@@ -277,15 +280,19 @@ def transform_instance_normal(m, nx: float, ny: float, nz: float) -> tuple[float
 def sector_meshes(b3d: B3D, sector: str) -> list:
     """Mallas que deben dibujarse en el mundo.
 
-    Para `ap` se resuelven los conectores t18/espacios t24 y se añaden los
-    polígonos t8 (parches de carretera, semáforos, ventanas del terminal...).
-    Los prototipos del origen se sustituyen por sus copias colocadas.  El
-    resto de sectores sigue con el comportamiento anterior por ahora.
+    Los polígonos t8 (carreteras, vallas, bosque, ventanas...) se añaden en
+    todos los sectores.  En `ap` además se resuelven los conectores t18 y los
+    espacios t24, sustituyendo los prototipos del origen por sus copias
+    colocadas.  El resto de sectores recibirá ese paso en la fase 2.
     """
-    if sector != "ap":
-        return list(b3d.meshes)
-
     poly8_ids = {id(mesh) for mesh in b3d.meshes8}
+    if sector != "ap":
+        # Fase 1: t8 global, todavía sin resolver conectores t18/t24.
+        return [
+            mesh for mesh in list(b3d.meshes) + list(b3d.meshes8)
+            if poly8_mesh_visible(b3d, mesh, poly8_ids)
+        ]
+
     instances = [
         (mesh, matrix) for mesh, matrix in b3d.resolve_instances()
         if poly8_mesh_visible(b3d, mesh, poly8_ids)
@@ -378,7 +385,7 @@ def build_sector_pack(b3d: B3D, sector: str, out_dir: Path, texture_keys: set[st
                 mat_vertices.append((wx, wy, wz, nx, ny, nz, u, v))
                 # Los B3D usan y=-10000 como "vértice oculto" en los recortes
                 # de bosques y ríos.  No debe contaminar los bounds del mundo.
-                if wy >= HIDDEN_Y:
+                if HIDDEN_Y <= wy <= HIDDEN_Y_MAX:
                     if wx < bounds_min[0]: bounds_min[0] = wx
                     if wy < bounds_min[1]: bounds_min[1] = wy
                     if wz < bounds_min[2]: bounds_min[2] = wz
@@ -403,9 +410,12 @@ def build_sector_pack(b3d: B3D, sector: str, out_dir: Path, texture_keys: set[st
                 a, b, c = mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]
                 if a >= len(positions) or b >= len(positions) or c >= len(positions):
                     continue
-                # Ignora triángulos que bajen al vértice oculto: en el motor
-                # original quedaban tapados por el terreno.
-                if wpos[a][1] < HIDDEN_Y or wpos[b][1] < HIDDEN_Y or wpos[c][1] < HIDDEN_Y:
+                # Ignora triángulos que usen vértices centinela: los recortes
+                # de bosque usan -10000 y +1000000, que no son alturas reales.
+                if any(
+                    not HIDDEN_Y <= wpos[k][1] <= HIDDEN_Y_MAX
+                    for k in (a, b, c)
+                ):
                     continue
                 mat_indices.extend((base + a, base + b, base + c))
 
@@ -555,6 +565,8 @@ def build_heightfield(b3d: B3D, name: str, bounds: dict, out: Path,
             ax, ay, az = pts[a]
             bx, by, bz = pts[b]
             cx, cy, cz = pts[c]
+            if any(not HIDDEN_Y <= v <= HIDDEN_Y_MAX for v in (ay, by, cy)):
+                continue
             den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
             if abs(den) < 1e-9:
                 continue
@@ -671,7 +683,7 @@ def build_minimap(sectors: dict[str, B3D], vmin: list[float], vmax: list[float],
             col = minimap_color(mat)
             step = 1 if ROAD_RE.search(mat.lower()) or "water" in mat.lower() else 2
             for i, (x, y, z) in enumerate(mesh.world_positions()):
-                if i % step or y < HIDDEN_Y:
+                if i % step or not HIDDEN_Y <= y <= HIDDEN_Y_MAX:
                     continue
                 px = ox + (x - bounds["min"][0]) * scale
                 pz = oz + (z - bounds["min"][2]) * scale
@@ -721,7 +733,11 @@ def main() -> None:
         if only and sector not in only:
             continue
         try:
-            sectors[sector] = B3D(path, parse_poly8=(sector == "ap"))
+            # Los bloques t8 no son solo parches de carretera: también
+            # contienen geometría que, si se saltan con el escáner genérico,
+            # arrastra consigo los t35/t37 siguientes.  Se parsean en todos
+            # los sectores (antes solo en `ap`).
+            sectors[sector] = B3D(path, parse_poly8=True)
         except Exception as exc:  # pragma: no cover - diagnóstico
             print(f"  ERROR {sector}: {exc}", file=sys.stderr)
 
