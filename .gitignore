@@ -77,3 +77,6 @@ dist/
 *.tiff
 !docs/screenshots/
 !docs/screenshots/*.png
+
+# Blog drafts: local only
+blog/
