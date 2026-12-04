@@ -53,9 +53,9 @@ clean-room project and is **not** a distribution of the game.
 | Metric | Value |
 |---|---:|
 | Sectors parsed | **39 / 39** |
-| Triangles (packed world) | **475,431** |
-| Materials | **1,865** |
-| Textures | **388** |
+| Triangles (packed world) | **511,539** |
+| Materials | **2,045** |
+| Textures | **397** |
 | Tree instances | **5,514** |
 | WAY segments | **2,006** |
 | WAY points | **3,748** |
@@ -65,9 +65,12 @@ windows) are parsed in all 39 sectors, not only in `ap`. Connector/space
 placement (`t18`/`t24`) is also resolved globally, so the airport keeps its
 terminal, control tower, two hangars, two fuel points, nine light masts and
 access posts, while the other sectors recover their placed buildings, stands
-and road furniture. Material aliases also resolve underscore variants such as
-`mat_grass_1` → `grass1` and `mat_troad4` → `road4`, without applying the
-pink reflection texture used by `river1` to diffuse river surfaces.
+and road furniture. Static props stored in `COMMON.B3D` are resolved as well:
+gas stations, radars and road pins. Animated mines, trailers and collision-only
+helpers are deliberately excluded. Material aliases also resolve underscore
+variants such as `mat_grass_1` → `grass1` and `mat_troad4` → `road4`, without
+applying the pink reflection texture used by `river1` to diffuse river
+surfaces.
 
 ---
 

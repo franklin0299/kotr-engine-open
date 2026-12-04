@@ -77,8 +77,82 @@ POLY8_SKIP = re.compile(r"^mat_store_(h1|h3|b[01]|r[012])$", re.I)
 def poly8_mesh_visible(b3d: B3D, mesh, poly8_ids: set[int]) -> bool:
     if id(mesh) not in poly8_ids:
         return True
-    mat = b3d.materials[mesh.material] if mesh.material < len(b3d.materials) else ""
+    mat = mesh.material_name or (
+        b3d.materials[mesh.material] if mesh.material < len(b3d.materials) else ""
+    )
     return not bool(POLY8_SKIP.match(mat))
+
+
+# Props estáticos de COMMON.B3D que los sectores colocan con t18.
+# Se excluyen a propósito:
+#   - AnmObj0001: minas/explosiones (estados alternativos, gameplay).
+#   - AnmObj0201..0209: furgones/cisternas de tráfico (vehículos móviles).
+#   - benzo_hit / benzo_bottom_hit: colisión sin geometría visible.
+STATIC_COMMON_ROOTS = ("AnmObj0002", "AnmObj0003", "AnmObj0004")
+
+
+def common_props(common: B3D) -> tuple[dict[str, list], set[int]]:
+    """Construye el registro de props estáticos de COMMON.B3D.
+
+    Devuelve ``(external, skip_ids)``:
+      - ``external``: nombre -> nodos alcanzables desde las raíces permitidas.
+      - ``skip_ids``: ramas de estados alternativos que no deben dibujarse.
+    """
+    by_name: dict[str, list] = {}
+
+    def index(node) -> None:
+        by_name.setdefault(node.name, []).append(node)
+        for child in node.children:
+            index(child)
+
+    index(common.root)
+
+    roots = []
+    for name in STATIC_COMMON_ROOTS:
+        roots.extend(by_name.get(name, ()))
+
+    reachable: set[int] = set()
+    stack = list(roots)
+    while stack:
+        node = stack.pop()
+        if id(node) in reachable:
+            continue
+        reachable.add(id(node))
+        for child in node.children:
+            stack.append(child)
+            if child.type == 18:
+                space_name, add_name = common._connector_names(child)
+                for name in (space_name, add_name):
+                    if name and name != "~":
+                        stack.extend(by_name.get(name, ()))
+
+    external: dict[str, list] = {}
+    for name, nodes in by_name.items():
+        kept = [node for node in nodes if id(node) in reachable]
+        if kept:
+            external[name] = kept
+
+    # Estados alternativos: Benzo0/1/2Key son tres variantes del mismo poste
+    # y RadarKey contiene las mallas de radar apagado/encendido.
+    skip_ids: set[int] = set()
+
+    def prune_states(node) -> None:
+        seen_keys: set[str] = set()
+        for child in node.children:
+            if child.type == 21:
+                prefix = re.sub(r"\d+$", "", child.name)
+                if prefix in seen_keys:
+                    skip_ids.add(id(child))
+                    continue
+                seen_keys.add(prefix)
+                if child.name == "RadarKey" and len(child.children) > 1:
+                    for state in child.children[1:]:
+                        skip_ids.add(id(state))
+            prune_states(child)
+
+    for root in roots:
+        prune_states(root)
+    return external, skip_ids
 
 
 def material_key(name: str) -> str:
@@ -295,7 +369,12 @@ def transform_instance_normal(m, nx: float, ny: float, nz: float) -> tuple[float
     return x / length, y / length, z / length
 
 
-def sector_meshes(b3d: B3D, sector: str) -> list:
+def sector_meshes(
+    b3d: B3D,
+    sector: str,
+    external: dict[str, list] | None = None,
+    skip_ids: set[int] | None = None,
+) -> list:
     """Mallas que deben dibujarse en el mundo.
 
     Los polígonos t8 (carreteras, vallas, bosque, ventanas...) se añaden en
@@ -303,11 +382,15 @@ def sector_meshes(b3d: B3D, sector: str) -> list:
     t24: los prototipos que el motor guarda en el origen se sustituyen por sus
     copias colocadas.  Los prototipos sin conector se descartan en el
     empaquetado porque quedan amontonados en (0, 0).
+
+    ``external``/``skip_ids`` permiten resolver props estáticos de COMMON.B3D y
+    omitir sus estados de animación alternativos.
     """
     del sector  # se conserva en la firma por compatibilidad con las llamadas
     poly8_ids = {id(mesh) for mesh in b3d.meshes8}
     instances = [
-        (mesh, matrix) for mesh, matrix in b3d.resolve_instances()
+        (mesh, matrix)
+        for mesh, matrix in b3d.resolve_instances(external=external, skip_ids=skip_ids)
         if poly8_mesh_visible(b3d, mesh, poly8_ids)
     ]
     placed_ids = {id(mesh) for mesh, _ in instances}
@@ -321,11 +404,25 @@ def sector_meshes(b3d: B3D, sector: str) -> list:
     return result
 
 
-def build_sector_pack(b3d: B3D, sector: str, out_dir: Path, texture_keys: set[str]) -> dict:
-    # material index -> list of meshes
-    by_mat: dict[int, list] = defaultdict(list)
-    for mesh in sector_meshes(b3d, sector):
-        by_mat[mesh.material].append(mesh)
+def build_sector_pack(
+    b3d: B3D,
+    sector: str,
+    out_dir: Path,
+    texture_keys: set[str],
+    external: dict[str, list] | None = None,
+    skip_ids: set[int] | None = None,
+) -> dict:
+    # material name -> list of meshes.  Se agrupa por nombre, no por índice,
+    # porque las mallas externas de COMMON.B3D traen índices de otro fichero.
+    by_mat: dict[str, list] = defaultdict(list)
+    for mesh in sector_meshes(b3d, sector, external, skip_ids):
+        name = mesh.material_name
+        if not name:
+            name = (
+                b3d.materials[mesh.material]
+                if mesh.material < len(b3d.materials) else f"mat_{mesh.material}"
+            )
+        by_mat[name].append(mesh)
 
     vertices = bytearray()
     indices = bytearray()
@@ -341,11 +438,10 @@ def build_sector_pack(b3d: B3D, sector: str, out_dir: Path, texture_keys: set[st
     road_max = [-math.inf, -math.inf, -math.inf]
     materials = []
 
-    for mat_index in sorted(by_mat):
-        mat_name = b3d.materials[mat_index] if mat_index < len(b3d.materials) else f"mat_{mat_index}"
+    for mat_index, mat_name in enumerate(sorted(by_mat)):
         is_water = bool(re.search(r"water|river|voda|sea|lake|pond|refl_|bump_", mat_name.lower()))
         is_road = bool(ROAD_RE.search(mat_name.lower()))
-        meshes = by_mat[mat_index]
+        meshes = by_mat[mat_name]
         first_index = index_count
         mat_vertices: list[tuple[float, float, float, float, float, float, float, float]] = []
         mat_indices: list[int] = []
@@ -564,7 +660,9 @@ def build_heightfield(b3d: B3D, name: str, bounds: dict, out: Path,
     covered = bytearray(size)
 
     for mesh in b3d.meshes:
-        mat = b3d.materials[mesh.material] if mesh.material < len(b3d.materials) else ""
+        mat = mesh.material_name or (
+            b3d.materials[mesh.material] if mesh.material < len(b3d.materials) else ""
+        )
         if not GROUND_RE.search(mat) or NOT_GROUND_RE.search(mat):
             continue
         # La carretera tiene prioridad sobre el terreno en la misma celda.
@@ -673,7 +771,9 @@ def minimap_color(mat: str) -> tuple[int, int, int]:
 
 
 def build_minimap(sectors: dict[str, B3D], vmin: list[float], vmax: list[float],
-                  out: Path, size: int = 1024) -> dict:
+                  out: Path, size: int = 1024,
+                  external: dict[str, list] | None = None,
+                  skip_ids: set[int] | None = None) -> dict:
     from PIL import Image, ImageDraw
 
     pad_x = max(1.0, (vmax[0] - vmin[0]) * 0.02)
@@ -691,8 +791,10 @@ def build_minimap(sectors: dict[str, B3D], vmin: list[float], vmax: list[float],
     img = Image.new("RGB", (size, size), (10, 14, 18))
     draw = ImageDraw.Draw(img)
     for sector, b3d in sectors.items():
-        for mesh in sector_meshes(b3d, sector):
-            mat = b3d.materials[mesh.material] if mesh.material < len(b3d.materials) else ""
+        for mesh in sector_meshes(b3d, sector, external, skip_ids):
+            mat = mesh.material_name or (
+                b3d.materials[mesh.material] if mesh.material < len(b3d.materials) else ""
+            )
             col = minimap_color(mat)
             step = 1 if ROAD_RE.search(mat.lower()) or "water" in mat.lower() else 2
             for i, (x, y, z) in enumerate(mesh.world_positions()):
@@ -754,6 +856,21 @@ def main() -> None:
         except Exception as exc:  # pragma: no cover - diagnóstico
             print(f"  ERROR {sector}: {exc}", file=sys.stderr)
 
+    print("Cargando props estáticos de COMMON...")
+    common_b3d = None
+    for candidate in (common / "COMMON.B3D", common / "common.b3d"):
+        if candidate.exists():
+            try:
+                common_b3d = B3D(candidate, parse_poly8=True)
+            except Exception as exc:  # pragma: no cover - diagnóstico
+                print(f"  ERROR COMMON: {exc}", file=sys.stderr)
+            break
+    external: dict[str, list] = {}
+    skip_ids: set[int] = set()
+    if common_b3d is not None:
+        external, skip_ids = common_props(common_b3d)
+    print(f"  {len(external)} nombres, {len(skip_ids)} estados alternativos omitidos")
+
     texture_keys = set(res_entries)
     needed: set[str] = set()
     foliage: set[str] = set()
@@ -764,6 +881,19 @@ def main() -> None:
                 needed.add(tex)
                 if FOLIAGE_RE.search(mat):
                     foliage.add(tex)
+    if common_b3d is not None:
+        for nodes in external.values():
+            for node in nodes:
+                for mesh in node.meshes + node.meshes8:
+                    mat = (
+                        common_b3d.materials[mesh.material]
+                        if mesh.material < len(common_b3d.materials) else ""
+                    )
+                    tex = find_texture(mat, texture_keys)
+                    if tex:
+                        needed.add(tex)
+                        if FOLIAGE_RE.search(mat):
+                            foliage.add(tex)
     print(f"  {len(sectors)} sectores, {len(needed)} texturas usadas, {len(foliage)} de follaje")
 
     # 3) Extraer solo las texturas usadas.
@@ -830,7 +960,9 @@ def main() -> None:
     total_mats = 0
     total_trees = 0
     for sector in sorted(sectors):
-        pack = build_sector_pack(sectors[sector], sector, out, texture_keys)
+        pack = build_sector_pack(
+            sectors[sector], sector, out, texture_keys, external, skip_ids
+        )
         pack["heightField"] = build_heightfield(sectors[sector], sector, pack["streamBounds"], out)
         pack["trees"] = collect_trees(sectors[sector])
         (out / "sectors" / f"{sector}.json").write_text(
@@ -869,7 +1001,9 @@ def main() -> None:
 
     # 6) Minimapa 2D con la geometría real (puntos coloreados por material).
     print("Generando minimapa...")
-    minimap = build_minimap(sectors, view_min, view_max, out)
+    minimap = build_minimap(
+        sectors, view_min, view_max, out, external=external, skip_ids=skip_ids
+    )
 
     # 6) Grafo WAY global.
     print("Construyendo grafo WAY global...")

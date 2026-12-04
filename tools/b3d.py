@@ -123,6 +123,10 @@ class Mesh:
     instance: tuple[float, ...] | None = None
     # True si la malla ya viene colocada por resolve_instances().
     placed: bool = False
+    # Nombre de material resuelto en el B3D de origen.  Es imprescindible para
+    # las mallas externas (COMMON.B3D), cuyos índices no coinciden con los del
+    # sector que las coloca.
+    material_name: str = ""
 
     def world_positions(self) -> list[tuple[float, float, float]]:
         m = self.transform
@@ -299,6 +303,10 @@ class B3D:
                     bbox,
                     getattr(parent, "_top", parent.name),
                 )
+                mesh.material_name = (
+                    self.materials[material]
+                    if material < len(self.materials) else f"mat_{material}"
+                )
                 self.meshes8.append(mesh)
                 parent.meshes8.append(mesh)
         return p
@@ -343,8 +351,13 @@ class B3D:
         if parent.last_vertices is None:
             raise ValueError(f"type-35 block at 0x{d:x} has no preceding vertex block")
         if indices:
-            parent.meshes.append(Mesh(material, indices, parent.last_vertices, transform, face_bbox, getattr(parent, '_top', parent.name)))
-            self.meshes.append(parent.meshes[-1])
+            mesh = Mesh(material, indices, parent.last_vertices, transform, face_bbox, getattr(parent, '_top', parent.name))
+            mesh.material_name = (
+                self.materials[material]
+                if material < len(self.materials) else f"mat_{material}"
+            )
+            parent.meshes.append(mesh)
+            self.meshes.append(mesh)
         return p
 
     def _walk(self) -> None:
@@ -466,7 +479,11 @@ class B3D:
             add.decode("latin1", "replace"),
         )
 
-    def resolve_instances(self) -> list[tuple[Mesh, tuple[float, ...]]]:
+    def resolve_instances(
+        self,
+        external: dict[str, list[Node]] | None = None,
+        skip_ids: set[int] | None = None,
+    ) -> list[tuple[Mesh, tuple[float, ...]]]:
         """Resuelve los conectores t18 y los espacios t24 del B3D.
 
         El motor guarda los objetos grandes (terminal, hangar, tienda,
@@ -475,12 +492,17 @@ class B3D:
         lo resuelve en ``scripts.py:apply_transform``; aquí se replica para
         obtener la lista de copias ya transformadas.
 
+        ``external`` permite resolver destinos que viven en otro B3D (por
+        ejemplo los props estáticos de ``COMMON.B3D``).  ``skip_ids`` excluye
+        ramas completas, como los estados alternativos de un objeto animado.
+
         Devuelve ``(malla, matriz)``.  La matriz está en el marco de vértices
         del visor (row-major, Y arriba).  Las mallas que no aparecen son
         prototipos sin conector.
         """
         by_name: dict[str, list[Node]] = {}
         referenced: set[str] = set()
+        skipped = skip_ids or set()
 
         def index(node: Node) -> None:
             by_name.setdefault(node.name, []).append(node)
@@ -497,6 +519,10 @@ class B3D:
             for candidate in by_name.get(node_name, ()):
                 if candidate.type in types:
                     return candidate
+            if external:
+                for candidate in external.get(node_name, ()):
+                    if candidate.type in types:
+                        return candidate
             return None
 
         # Solo los contenedores raíz no referenciados son puntos de partida;
@@ -520,10 +546,12 @@ class B3D:
                 result.append((mesh, matrix))
 
             for child in node.children:
+                if id(child) in skipped:
+                    continue
                 if child.type == 18:
                     space_name, add_name = self._connector_names(child)
                     dest = first(add_name, (4, 5, 19))
-                    if dest is None:
+                    if dest is None or id(dest) in skipped:
                         continue
                     if space_name and space_name != "~":
                         space = first(space_name, (24,))

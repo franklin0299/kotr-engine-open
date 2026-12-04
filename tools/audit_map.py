@@ -26,7 +26,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from b3d import B3D
-from build_assets import HIDDEN_Y, HIDDEN_Y_MAX, poly8_mesh_visible
+from build_assets import (
+    HIDDEN_Y,
+    HIDDEN_Y_MAX,
+    common_props,
+    poly8_mesh_visible,
+)
 
 
 def triangles(mesh) -> int:
@@ -55,7 +60,11 @@ def near_origin(mesh) -> bool:
     )
 
 
-def sector_audit(b3d: B3D) -> dict:
+def sector_audit(
+    b3d: B3D,
+    external: dict[str, list] | None = None,
+    skip_ids: set[int] | None = None,
+) -> dict:
     poly8_ids = {id(mesh) for mesh in b3d.meshes8}
     visible = lambda mesh: poly8_mesh_visible(b3d, mesh, poly8_ids)  # noqa: E731
 
@@ -68,7 +77,9 @@ def sector_audit(b3d: B3D) -> dict:
 
     instances = [
         (mesh, matrix)
-        for mesh, matrix in b3d.resolve_instances()
+        for mesh, matrix in b3d.resolve_instances(
+            external=external, skip_ids=skip_ids
+        )
         if visible(mesh)
     ]
     placed_ids = {id(mesh) for mesh, _ in instances}
@@ -116,9 +127,10 @@ def sector_audit(b3d: B3D) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--env", default="iso_extracted/ENV")
+    parser.add_argument("--common", default="iso_extracted/COMMON")
     parser.add_argument("--assets", default="web_viewer/assets")
-    parser.add_argument("--stage", type=int, choices=(1, 2), default=1,
-                        help="1: espera t35+t8; 2: espera t35+t8+instancias")
+    parser.add_argument("--stage", type=int, choices=(1, 2), default=2,
+                        help="1: legado t35+t8; 2: completo con instancias y props")
     parser.add_argument("--check", action="store_true",
                         help="sale con error si algún sector no cuadra")
     parser.add_argument("--json", default="",
@@ -126,9 +138,19 @@ def main() -> None:
     args = parser.parse_args()
 
     env = Path(args.env)
+    common = Path(args.common)
     assets = Path(args.assets)
+    external: dict[str, list] = {}
+    skip_ids: set[int] = set()
     rows: list[dict] = []
     errors: list[str] = []
+    for candidate in (common / "COMMON.B3D", common / "common.b3d"):
+        if candidate.exists():
+            try:
+                external, skip_ids = common_props(B3D(candidate, parse_poly8=True))
+            except Exception as exc:
+                errors.append(f"COMMON: {exc}")
+            break
 
     for path in sorted(env.glob("*.b3d")):
         sector = path.stem.lower()
@@ -139,7 +161,7 @@ def main() -> None:
             rows.append({"sector": sector, "error": str(exc)})
             continue
 
-        audit = sector_audit(b3d)
+        audit = sector_audit(b3d, external, skip_ids)
         # `ap` ya usa instancias desde antes de la fase 2; el resto todavía no.
         instances_active = args.stage == 2 or sector == "ap"
         expected = audit["full"] if instances_active else audit["t35"] + audit["t8"]
