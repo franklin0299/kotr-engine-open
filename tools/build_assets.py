@@ -136,6 +136,22 @@ def find_texture(name: str, keys: set[str]) -> str | None:
     key = material_key(name)
     if key in keys:
         return key
+    # `river1` es una textura de reflejo rosa, no agua difusa: si no hay una
+    # clave exacta, es mejor dejar el color del material que aplicar ese alias.
+    if key.startswith("river"):
+        return None
+    # Variantes con guion bajo: grass_1 -> grass1, house1 -> house_1.
+    compact = key.replace("_", "")
+    if compact in keys:
+        return compact
+    # Carreteras de túnel: troad4 -> road4.
+    if key.startswith("troad"):
+        alt = key[1:]
+        if alt in keys:
+            return alt
+        compact_alt = alt.replace("_", "")
+        if compact_alt in keys:
+            return compact_alt
     if key == "grass" and "ter000" in keys:
         return "ter000"
     if key.startswith("road") and "stos_asphalt" in keys:
@@ -146,6 +162,8 @@ def find_texture(name: str, keys: set[str]) -> str | None:
         return "bump_w"
     for k in sorted(keys):
         if k == key or k.endswith("_" + key) or key.endswith("_" + k):
+            return k
+        if k.replace("_", "") == compact:
             return k
     # Variantes de bosque: forest0f/forest1p -> forest0/forest1.
     if key.startswith("forest"):
