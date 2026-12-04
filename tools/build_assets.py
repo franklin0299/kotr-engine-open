@@ -281,18 +281,13 @@ def sector_meshes(b3d: B3D, sector: str) -> list:
     """Mallas que deben dibujarse en el mundo.
 
     Los polígonos t8 (carreteras, vallas, bosque, ventanas...) se añaden en
-    todos los sectores.  En `ap` además se resuelven los conectores t18 y los
-    espacios t24, sustituyendo los prototipos del origen por sus copias
-    colocadas.  El resto de sectores recibirá ese paso en la fase 2.
+    todos los sectores.  Además se resuelven los conectores t18 y los espacios
+    t24: los prototipos que el motor guarda en el origen se sustituyen por sus
+    copias colocadas.  Los prototipos sin conector se descartan en el
+    empaquetado porque quedan amontonados en (0, 0).
     """
+    del sector  # se conserva en la firma por compatibilidad con las llamadas
     poly8_ids = {id(mesh) for mesh in b3d.meshes8}
-    if sector != "ap":
-        # Fase 1: t8 global, todavía sin resolver conectores t18/t24.
-        return [
-            mesh for mesh in list(b3d.meshes) + list(b3d.meshes8)
-            if poly8_mesh_visible(b3d, mesh, poly8_ids)
-        ]
-
     instances = [
         (mesh, matrix) for mesh, matrix in b3d.resolve_instances()
         if poly8_mesh_visible(b3d, mesh, poly8_ids)

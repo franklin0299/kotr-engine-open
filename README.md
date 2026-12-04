@@ -53,17 +53,19 @@ clean-room project and is **not** a distribution of the game.
 | Metric | Value |
 |---|---:|
 | Sectors parsed | **39 / 39** |
-| Triangles (packed world) | **436,682** |
-| Materials | **1,114** |
+| Triangles (packed world) | **475,431** |
+| Materials | **1,865** |
 | Textures | **380** |
 | Tree instances | **5,514** |
 | WAY segments | **2,006** |
 | WAY points | **3,748** |
 
 The `t8` polygon blocks (roads, fences, forest edges, tunnel surfaces and
-windows) are now parsed in all 39 sectors, not only in `ap`. The airport keeps
-its exact connector/space placement: terminal, control tower, two hangars, two
-fuel points, nine light masts and the access posts.
+windows) are parsed in all 39 sectors, not only in `ap`. Connector/space
+placement (`t18`/`t24`) is also resolved globally, so the airport keeps its
+terminal, control tower, two hangars, two fuel points, nine light masts and
+access posts, while the other sectors recover their placed buildings, stands
+and road furniture.
 
 ---
 
