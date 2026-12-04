@@ -202,6 +202,14 @@ python3 tools/build_assets.py --no-textures \
   --out web_viewer/assets
 ```
 
+After building, verify the assets:
+
+```bash
+python3 tools/verify_world.py --assets web_viewer/assets
+python3 tools/verify_textures.py --strict
+python3 tools/audit_map.py --stage 2 --check
+```
+
 ### 5. Start a local server
 
 ```bash
@@ -242,6 +250,7 @@ You can also use the **Folder** buttons in the viewer to load an `ENV/` or
 | `tools/b3d.py` | B3D reader, block parser, connector/space resolution and placement |
 | `tools/build_assets.py` | builds the per-sector packs, textures, heightfields, minimap and `world.json` |
 | `tools/audit_map.py` | per-sector geometry coverage report (t35, t8, instances, built triangles) |
+| `tools/verify_textures.py` | material → texture audit: aliases, magenta/alpha textures, missing maps |
 | `tools/way.py` | WAY reader (`RSEG`, `VDAT`, `RNOD`) |
 | `tools/way_graph.py` | global WAY graph and sector adjacency |
 | `tools/res_textures.py` | RGB565 `.txr` extraction to PNG/WebP |

@@ -90,6 +90,15 @@ def poly8_mesh_visible(b3d: B3D, mesh, poly8_ids: set[int]) -> bool:
 #   - benzo_hit / benzo_bottom_hit: colisión sin geometría visible.
 STATIC_COMMON_ROOTS = ("AnmObj0002", "AnmObj0003", "AnmObj0004")
 
+# Alias manuales para materiales genéricos cuyo nombre no coincide con la
+# textura correcta (el heurístico de sufijos elegiría otra variante).
+TEXTURE_OVERRIDES = {
+    "tile": "plitka",              # mat_tile es pavimento, no un póster
+    "poster_tile": "post_tile",    # cartel, no el suelo
+    "poster_ugol": "post_tile",    # variante de esquina del mismo cartel
+    "church_roof": "churchb_roof",  # tejado de iglesia
+}
+
 
 def common_props(common: B3D) -> tuple[dict[str, list], set[int]]:
     """Construye el registro de props estáticos de COMMON.B3D.
@@ -206,45 +215,67 @@ def material_color(name: str, index: int) -> str:
     return c(neutral[index % len(neutral)])
 
 
-def find_texture(name: str, keys: set[str]) -> str | None:
+def texture_match(name: str, keys: set[str]) -> tuple[str | None, str]:
+    """Devuelve (clave de textura, método) para un nombre de material.
+
+    El método se usa en ``tools/verify_textures.py`` para auditar los alias
+    difusos (sufijos, guiones bajos, carreteras de túnel...).
+    """
     key = material_key(name)
     if key in keys:
-        return key
+        return key, "exact"
+    override = TEXTURE_OVERRIDES.get(key)
+    if override and override in keys:
+        return override, "override"
     # `river1` es una textura de reflejo rosa, no agua difusa: si no hay una
     # clave exacta, es mejor dejar el color del material que aplicar ese alias.
     if key.startswith("river"):
-        return None
+        return None, "river-guard"
     # Variantes con guion bajo: grass_1 -> grass1, house1 -> house_1.
     compact = key.replace("_", "")
     if compact in keys:
-        return compact
+        return compact, "compact"
     # Carreteras de túnel: troad4 -> road4.
     if key.startswith("troad"):
         alt = key[1:]
         if alt in keys:
-            return alt
+            return alt, "troad"
         compact_alt = alt.replace("_", "")
         if compact_alt in keys:
-            return compact_alt
+            return compact_alt, "troad-compact"
+    # Suelo de túnel sin textura propia: usa el asfalto base.
+    if key in ("tun_rd", "tun_road") and "road" in keys:
+        return "road", "tunnel-road"
+    # Variantes numéricas de valla: fence02 -> fence2.
+    if key.startswith("fence") and key[5:].isdigit():
+        alt = "fence" + str(int(key[5:]))
+        if alt in keys:
+            return alt, "fence-number"
     if key == "grass" and "ter000" in keys:
-        return "ter000"
-    if key.startswith("road") and "stos_asphalt" in keys:
-        return "stos_asphalt"
+        return "ter000", "grass-fallback"
     if key == "refl_water" and "refl_w" in keys:
-        return "refl_w"
+        return "refl_w", "reflection"
     if key == "bump_water" and "bump_w" in keys:
-        return "bump_w"
+        return "bump_w", "reflection"
+    # Los sufijos van antes del fallback de asfalto: `road_fence` debe usar
+    # la valla, no el asfalto.
     for k in sorted(keys):
         if k == key or k.endswith("_" + key) or key.endswith("_" + k):
-            return k
+            return k, "suffix"
         if k.replace("_", "") == compact:
-            return k
+            return k, "compact-key"
+    if key.startswith("road") and "stos_asphalt" in keys:
+        return "stos_asphalt", "road-asphalt"
     # Variantes de bosque: forest0f/forest1p -> forest0/forest1.
     if key.startswith("forest"):
         base = key.rstrip("fpat")
         if base in keys:
-            return base
-    return None
+            return base, "forest-strip"
+    return None, "none"
+
+
+def find_texture(name: str, keys: set[str]) -> str | None:
+    return texture_match(name, keys)[0]
 
 
 # ---------------------------------------------------------------------------
